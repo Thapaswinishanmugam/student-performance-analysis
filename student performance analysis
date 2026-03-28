@@ -1,0 +1,308 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import (accuracy_score, precision_score, recall_score,
+                              f1_score, confusion_matrix, mean_squared_error, r2_score)
+from scipy import stats
+import warnings
+warnings.filterwarnings('ignore')
+ 
+print("=" * 60)
+print("   STUDENT PERFORMANCE ANALYSIS - COMPLETE PROJECT")
+print("=" * 60)
+print("\n📌 STEP 1: Creating Dataset & Saving as CSV")
+print("-" * 60)
+ 
+np.random.seed(42)
+n = 100
+ 
+maths    = np.random.randint(35, 100, n)
+science  = np.clip(maths + np.random.randint(-15, 15, n), 0, 100)
+history  = np.random.randint(30, 100, n)
+english  = np.clip(history + np.random.randint(-10, 10, n), 0, 100)
+geo      = np.random.randint(35, 100, n)
+attend   = np.round(np.random.uniform(55, 100, n), 1)
+semester = np.random.choice([1, 2, 3, 4], n)
+gender   = np.random.choice(['Male', 'Female'], n)
+avg      = (maths + science + history + english + geo) / 5
+passfail = np.where(avg >= 50, 'Pass', 'Fail')
+ 
+df = pd.DataFrame({
+    'StudentID'  : [f'S{1001+i}' for i in range(n)],
+    'Name'       : [f'Student_{i+1}' for i in range(n)],
+    'Age'        : np.random.randint(17, 23, n),
+    'Gender'     : gender,
+    'Maths'      : maths,
+    'Science'    : science,
+    'History'    : history,
+    'English'    : english,
+    'Geography'  : geo,
+    'Attendance' : attend,
+    'Semester'   : semester,
+    'Pass_Fail'  : passfail
+})
+ 
+# Introduce NaN values for cleaning demo
+nan_idx = np.random.choice(n, 10, replace=False)
+df.loc[nan_idx[:5], 'Maths']      = np.nan
+df.loc[nan_idx[5:], 'Attendance'] = np.nan
+ 
+df.to_csv('student_performance.csv', index=False)
+print("✅ student_performance.csv created!")
+print(f"   Shape: {df.shape}")
+print("\nFirst 5 rows:")
+print(df.head().to_string())
+
+print("\n\n📌 STEP 2: Loading Dataset & Exploring")
+print("-" * 60)
+ 
+df = pd.read_csv('student_performance.csv')
+print(f"Dataset loaded. Shape: {df.shape}")
+print("\nBasic Statistics:")
+print(df.describe().round(2).to_string())
+print(f"\nPass/Fail Count:\n{df['Pass_Fail'].value_counts().to_string()}")
+print(f"\nGender Distribution:\n{df['Gender'].value_counts().to_string()}")
+
+print("\n\n📌 STEP 3: Handling Missing Values (NaN)")
+print("-" * 60)
+ 
+print("Missing values BEFORE:")
+print(df.isnull().sum()[df.isnull().sum() > 0].to_string())
+ 
+for col in ['Maths', 'Science', 'History', 'English', 'Geography', 'Attendance']:
+    if df[col].isnull().any():
+        mean_val = df[col].mean()
+        df[col].fillna(round(mean_val, 2), inplace=True)
+        print(f"  → '{col}' NaN filled with mean = {mean_val:.2f}")
+ 
+print(f"\nMissing values AFTER: {df.isnull().sum().sum()}")
+# Re-check and fill any remaining NaN (edge case)
+df.fillna(df.mean(numeric_only=True), inplace=True)
+print("✅ All NaN values handled!")
+
+print("\n\n📌 STEP 4: Data Cleaning & Filtering")
+print("-" * 60)
+ 
+before = len(df)
+df.drop_duplicates(inplace=True)
+print(f"Duplicates removed: {before - len(df)}")
+ 
+subjects = ['Maths', 'Science', 'History', 'English', 'Geography']
+df['Avg_Score'] = df[subjects].mean(axis=1).round(2)
+ 
+# Filtering
+passed_df  = df[df['Pass_Fail'] == 'Pass']
+attend_df  = df[df['Attendance'] >= 75]
+toppers_df = df[df['Avg_Score'] >= 80]
+ 
+print(f"\nFilter 1 - Students who PASSED       : {len(passed_df)}")
+print(f"Filter 2 - Attendance >= 75%         : {len(attend_df)}")
+print(f"Filter 3 - Top Performers (Avg >= 80): {len(toppers_df)}")
+print("\nTop 5 Performers:")
+print(toppers_df[['Name'] + subjects + ['Avg_Score']]
+      .sort_values('Avg_Score', ascending=False)
+      .head(5).to_string(index=False))
+
+print("\n\n📌 STEP 5: NumPy Array Operations")
+print("-" * 60)
+ 
+scores_np = df[subjects].values
+print(f"NumPy array shape: {scores_np.shape}")
+print(f"Mean per subject  : {np.mean(scores_np, axis=0).round(2)}")
+print(f"Sum per subject   : {np.sum(scores_np, axis=0).round(0)}")
+print(f"Std per subject   : {np.std(scores_np, axis=0).round(2)}")
+ 
+reshaped = scores_np[:12, 0].reshape(6, 2)
+print(f"\nReshaped Maths scores (6x2):\n{reshaped}")
+print(f"\nTransposed (2x6):\n{reshaped.T}")
+ 
+# NaN replace in numpy
+arr = scores_np.copy().astype(float)
+arr[0, 0] = np.nan
+arr[3, 2] = np.nan
+print(f"\nNaN count before: {np.isnan(arr).sum()}")
+for j in range(arr.shape[1]):
+    arr[np.isnan(arr[:, j]), j] = np.nanmean(arr[:, j])
+print(f"NaN count after : {np.isnan(arr).sum()}")
+ 
+# Row check
+target_row = scores_np[5]
+found = np.any(np.all(scores_np == target_row, axis=1))
+print(f"Row {target_row} found in array: {found}")
+
+print("\n\n📌 STEP 6: Z-Test – Hypothesis Testing")
+print("-" * 60)
+print("H0: Mean Maths score = 60")
+print("H1: Mean Maths score > 60 (one-tailed)")
+print("Significance level: α = 0.05")
+ 
+maths_scores = df['Maths'].values
+null_mean    = 60
+alpha        = 0.05
+s_mean       = np.mean(maths_scores)
+s_std        = np.std(maths_scores, ddof=1)
+n_z          = len(maths_scores)
+z_score      = (s_mean - null_mean) / (s_std / np.sqrt(n_z))
+z_critical   = stats.norm.ppf(1 - alpha)
+p_value      = 1 - stats.norm.cdf(z_score)
+ 
+print(f"\n  Sample Mean   : {s_mean:.4f}")
+print(f"  Std Deviation : {s_std:.4f}")
+print(f"  Z-Score       : {z_score:.4f}")
+print(f"  Z-Critical    : {z_critical:.4f}")
+print(f"  P-Value       : {p_value:.6f}")
+ 
+if z_score > z_critical:
+    print("\n✅ REJECT Null Hypothesis!")
+    print("   Mean Maths score IS significantly greater than 60.")
+else:
+    print("\n❌ RETAIN Null Hypothesis.")
+    print("   Not enough evidence that score > 60.")
+
+print("\n\n📌 STEP 7: Correlation Matrix & Heatmap")
+print("-" * 60)
+ 
+corr = df[subjects].corr()
+print("Correlation Matrix:")
+print(corr.round(2).to_string())
+ 
+fig, ax = plt.subplots(figsize=(8, 6))
+im = ax.imshow(corr.values, cmap='coolwarm', vmin=-1, vmax=1)
+plt.colorbar(im, ax=ax, label='Correlation Coefficient')
+ax.set_xticks(range(5)); ax.set_xticklabels(subjects, rotation=45, ha='right')
+ax.set_yticks(range(5)); ax.set_yticklabels(subjects)
+for i in range(5):
+    for j in range(5):
+        ax.text(j, i, f'{corr.values[i,j]:.2f}',
+                ha='center', va='center', fontsize=11, fontweight='bold')
+ax.set_title('Correlation Heatmap – Student Subject Scores', fontsize=13, fontweight='bold')
+plt.tight_layout()
+plt.savefig('heatmap.png', dpi=150, bbox_inches='tight')
+plt.show()
+print("✅ Heatmap saved as heatmap.png")
+
+print("\n\n📌 STEP 8: Linear Regression (Attendance → Avg Score)")
+print("-" * 60)
+ 
+X_lr = df[['Attendance']].values
+y_lr = df['Avg_Score'].values
+X_tr, X_te, y_tr, y_te = train_test_split(X_lr, y_lr, test_size=0.2, random_state=42)
+ 
+lin = LinearRegression()
+lin.fit(X_tr, y_tr)
+y_pred_lr = lin.predict(X_te)
+ 
+print(f"  Coefficient (slope) : {lin.coef_[0]:.4f}")
+print(f"  Intercept           : {lin.intercept_:.4f}")
+print(f"  R² Score            : {r2_score(y_te, y_pred_lr):.4f}")
+print(f"  RMSE                : {np.sqrt(mean_squared_error(y_te, y_pred_lr)):.4f}")
+ 
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.scatter(X_lr, y_lr, color='steelblue', alpha=0.5, s=30, label='Actual')
+ax.plot(np.sort(X_lr, axis=0), lin.predict(np.sort(X_lr, axis=0)),
+        'r-', linewidth=2.5, label='Regression Line')
+ax.set_title('Linear Regression: Attendance vs Avg Score', fontsize=13, fontweight='bold')
+ax.set_xlabel('Attendance (%)'); ax.set_ylabel('Average Score')
+ax.legend(); ax.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig('linear_regression.png', dpi=150, bbox_inches='tight')
+plt.show()
+print("✅ Linear regression plot saved as linear_regression.png")
+
+print("\n\n📌 STEP 9: Logistic Regression (Pass/Fail Prediction)")
+print("-" * 60)
+ 
+df['Pass_Binary'] = (df['Pass_Fail'] == 'Pass').astype(int)
+X_log = df[subjects + ['Attendance']].values
+y_log = df['Pass_Binary'].values
+X_tr2, X_te2, y_tr2, y_te2 = train_test_split(X_log, y_log, test_size=0.2, random_state=42)
+ 
+scaler = StandardScaler()
+X_tr2_sc = scaler.fit_transform(X_tr2)
+X_te2_sc = scaler.transform(X_te2)
+ 
+log = LogisticRegression(max_iter=1000, random_state=42)
+log.fit(X_tr2_sc, y_tr2)
+y_pred_log = log.predict(X_te2_sc)
+ 
+print(f"  Accuracy  : {accuracy_score(y_te2, y_pred_log):.4f}")
+print(f"  Precision : {precision_score(y_te2, y_pred_log, zero_division=0):.4f}")
+print(f"  Recall    : {recall_score(y_te2, y_pred_log, zero_division=0):.4f}")
+print(f"  F1-Score  : {f1_score(y_te2, y_pred_log, zero_division=0):.4f}")
+ 
+cm = confusion_matrix(y_te2, y_pred_log)
+fig, ax = plt.subplots(figsize=(5, 4))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax,
+            xticklabels=['Fail', 'Pass'], yticklabels=['Fail', 'Pass'])
+ax.set_xlabel('Predicted'); ax.set_ylabel('Actual')
+ax.set_title('Confusion Matrix – Pass/Fail Prediction', fontsize=12, fontweight='bold')
+plt.tight_layout()
+plt.savefig('confusion_matrix.png', dpi=150, bbox_inches='tight')
+plt.show()
+print("✅ Confusion matrix saved as confusion_matrix.png")
+
+print("\n\n📌 STEP 10: Summary Visualizations")
+print("-" * 60)
+ 
+fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+ 
+# Avg score per subject
+avg_subj = df[subjects].mean()
+axes[0,0].bar(subjects, avg_subj,
+              color=['#4C72B0','#DD8452','#55A868','#C44E52','#8172B2'],
+              edgecolor='black')
+for i, v in enumerate(avg_subj):
+    axes[0,0].text(i, v+0.5, f'{v:.1f}', ha='center', fontsize=9)
+axes[0,0].set_title('Average Score per Subject', fontweight='bold')
+axes[0,0].set_ylabel('Score'); axes[0,0].set_ylim(0, 110)
+axes[0,0].grid(True, alpha=0.3, axis='y')
+ 
+# Pass/Fail pie
+pf = df['Pass_Fail'].value_counts()
+axes[0,1].pie(pf, labels=pf.index, autopct='%1.1f%%',
+              colors=['#55A868','#C44E52'],
+              wedgeprops={'edgecolor':'black'}, startangle=90)
+axes[0,1].set_title('Pass vs Fail Distribution', fontweight='bold')
+ 
+# Avg score histogram
+axes[1,0].hist(df['Avg_Score'], bins=20, color='steelblue', edgecolor='black', alpha=0.8)
+axes[1,0].axvline(df['Avg_Score'].mean(), color='red', linestyle='--',
+                  linewidth=2, label=f"Mean = {df['Avg_Score'].mean():.1f}")
+axes[1,0].set_title('Distribution of Average Scores', fontweight='bold')
+axes[1,0].set_xlabel('Average Score'); axes[1,0].set_ylabel('Frequency')
+axes[1,0].legend(); axes[1,0].grid(True, alpha=0.3)
+ 
+# Attendance vs Score scatter
+for g, grp in df.groupby('Gender'):
+    axes[1,1].scatter(grp['Attendance'], grp['Avg_Score'],
+                      label=g, alpha=0.6, s=30)
+axes[1,1].set_title('Attendance vs Avg Score (by Gender)', fontweight='bold')
+axes[1,1].set_xlabel('Attendance (%)'); axes[1,1].set_ylabel('Avg Score')
+axes[1,1].legend(); axes[1,1].grid(True, alpha=0.3)
+ 
+plt.suptitle('Student Performance Analysis – Summary Dashboard',
+             fontsize=14, fontweight='bold')
+plt.tight_layout()
+plt.savefig('summary_dashboard.png', dpi=150, bbox_inches='tight')
+plt.show()
+print("✅ Summary dashboard saved as summary_dashboard.png")
+ 
+print("\n")
+print("=" * 60)
+print("   PROJECT COMPLETE – SUMMARY")
+print("=" * 60)
+print("  Technique                  | Done")
+print("  ---------------------------|------")
+print("  Dataset Creation (CSV)     | ✅")
+print("  Data Loading (NumPy/Pandas)| ✅")
+print("  NaN Handling               | ✅")
+print("  Data Cleaning              | ✅")
+print("  Data Filtering             | ✅")
+print("  NumPy Operations           | ✅")
+print("  Z-Test (Hypothesis)        | ✅")
+print("  Correlation Heatmap        | ✅")
+print("  Linear Regression          | ✅")
